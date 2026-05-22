@@ -77,7 +77,6 @@ services:
     networks:
       - frontend-net
     restart: always
-    
 
 volumes:
   redis-vol:
