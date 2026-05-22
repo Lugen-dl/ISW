@@ -1,0 +1,13 @@
+- name: Trivy
+  user: root
+  hosts: container-host
+  become: true
+  tasks:
+    - name: Update cache
+      ansible.builtin.apt:
+        update_cache: true
+
+    - name: Install Trivy
+      ansible.builtin.apt:
+        name: trivy
+      become: true
