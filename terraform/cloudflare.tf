@@ -12,7 +12,7 @@ data "cloudflare_zone" "my_domain" {
 #пользователя если он введет ://my-cool-test-site.com
 resource "cloudflare_record" "www" {
   zone_id = data.cloudflare_zone.my_domain.id #what name of domain using
-  name = "@" #name of sub-domain
+  name = "@" #name of sub-domain, not root one
   type = "A" #ipv-4 type
   proxied = true #creating free ssl for protection
   content =  digitalocean_droplet.web.ipv4_address

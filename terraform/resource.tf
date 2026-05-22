@@ -7,14 +7,6 @@ resource "digitalocean_droplet" "web" {
     ssh_keys = [ digitalocean_ssh_key.default.id ]
     tags = [ var.tagging ]
     vpc_uuid = module.vpc.vpc_uuid
-  
-user_data = <<-_EOF_
-#!/bin/bash
-
-sudo apt update
-snap install doctl 
-
-_EOF_
 }
 
 resource "digitalocean_tag" "master_tag" {

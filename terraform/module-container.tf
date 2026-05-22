@@ -23,3 +23,8 @@ module "loadbalancer" {
   source = "./module/loadbalancer"
   tag = digitalocean_tag.master_tag.id
 }
+
+module "k8s" {
+  source = "./module/eks"
+  region = var.region
+}
