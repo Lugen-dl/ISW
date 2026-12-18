@@ -2,26 +2,50 @@ name: ISW destroy
 
 on:
   workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Введите DESTROY, чтобы подтвердить удаление всей инфраструктуры'
+        required: true
+        type: string
+
+# Не даём destroy и deploy работать с одним state одновременно
+concurrency:
+  group: isw-terraform
+  cancel-in-progress: false
+
+permissions:
+  contents: read
 
 jobs:
   terraform-destroy:
     runs-on: ubuntu-latest
+    if: ${{ github.event.inputs.confirm == 'DESTROY' }}
 
     env:
+      # Те же переменные, что и в ci.yml (apply), иначе провайдеры получают дефолт "true"
       TF_VAR_do_token: ${{ secrets.DO_TOKEN }}
+      TF_VAR_cloudflare_api: ${{ secrets.CLOUDFLARE_API }}
+      TF_VAR_cloudflare_id: ${{ secrets.CLOUDFLARE_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
       AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_DEFAULT_REGION: us-east-1
+      BUCKET: isw-aws-spaces-tfstate
+      SPACES_ENDPOINT: https://ams3.digitaloceanspaces.com
 
-   
+    defaults:
+      run:
+        working-directory: ./terraform
+
     steps:
       - uses: actions/checkout@v4
+
       - uses: hashicorp/setup-terraform@v3
 
-      - name: Terraform Init
+      - name: Terraform init
         run: |
-          terraform init -reconfigure \
-            -backend-config="bucket=isw-aws-spaces-tfstate" \
-            -backend-config="endpoint=https://ams3.digitaloceanspaces.com" \
+          terraform init -reconfigure -input=false \
+            -backend-config="bucket=${BUCKET}" \
+            -backend-config="endpoint=${SPACES_ENDPOINT}" \
             -backend-config="key=keys/terraform.tfstate" \
             -backend-config="region=us-east-1" \
             -backend-config="skip_credentials_validation=true" \
@@ -30,14 +54,34 @@ jobs:
             -backend-config="skip_region_validation=true" \
             -backend-config="force_path_style=true"
 
-      - name: Infrastructure destroy
-        run: terraform destroy -auto-approve
-        env:
-          TF_VAR_do_token: ${{ secrets.DO_TOKEN }}
-        
-      - name: Terraform destroy s3
+      - name: Show resources in state before destroy
         run: |
-          aws s3 rm s3://isw-aws-spaces-tfstate --recursive \
-          --endpoint-url https://ams3.digitaloceanspaces.com
-          aws s3api delete-bucket --bucket isw-aws-spaces-tfstate \
-          --endpoint-url https://ams3.digitaloceanspaces.com
+          echo "=== Ресурсы в state до удаления ==="
+          terraform state list | tee resources-before.txt
+          if [ ! -s resources-before.txt ]; then
+            echo "State пуст, удалять нечего"
+          fi
+
+      - name: Plan destroy
+        # Plan отдельным шагом: список того, что будет удалено, виден в логе до применения
+        run: terraform plan -destroy -input=false -out=destroy.tfplan
+
+      - name: Apply destroy
+        run: terraform apply -input=false destroy.tfplan
+
+      - name: Verify state is empty
+        # Если что-то осталось в state, job падает и S3-бакет с state не удаляется
+        run: |
+          REMAINING=$(terraform state list || true)
+          if [ -n "$REMAINING" ]; then
+            echo "Не удалены ресурсы:"
+            echo "$REMAINING"
+            exit 1
+          fi
+          echo "Все ресурсы из state удалены"
+
+      - name: Delete state bucket
+        # Выполняется только если все предыдущие шаги успешны
+        run: |
+          aws s3 rm "s3://${BUCKET}" --recursive --endpoint-url "${SPACES_ENDPOINT}"
+          aws s3api delete-bucket --bucket "${BUCKET}" --endpoint-url "${SPACES_ENDPOINT}"
